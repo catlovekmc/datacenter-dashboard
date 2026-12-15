@@ -148,6 +148,9 @@
   <script>
     let currentMode = "normal";
     let recoveryTimer = null;
+    let noiseRecovered = false;
+    let liveEmf = 1.2;
+    let liveNoise = 36.2;
     const history = { emf: [], noise: [] };
     const $ = (id) => document.getElementById(id);
 
@@ -195,6 +198,7 @@
 
     function setMode(mode) {
       currentMode = mode;
+      noiseRecovered = false;
       if (recoveryTimer) {
         clearTimeout(recoveryTimer);
         recoveryTimer = null;
@@ -218,8 +222,10 @@
         addLog("평상시 시뮬레이션 상태로 전환했습니다.");
         recordAndDraw(0.25, 0.28);
       } else if (mode === "peak") {
-        setValue("val1", "1.3 mG", "gauge1", 16);
-        setValue("val2", "37.0 dB", "gauge2", 22);
+        liveEmf = 1.3;
+        liveNoise = 37.0;
+        setValue("val1", `${liveEmf.toFixed(1)} mG`, "gauge1", 16);
+        setValue("val2", `${liveNoise.toFixed(1)} dB`, "gauge2", 22);
         setValue("val3", "0.0 %", "gauge3", 0);
         setCardState("card1", "success");
         setCardState("card2", "success");
@@ -228,8 +234,10 @@
         addLog("전력 피크 상황을 가정했습니다. 자체 ESS 대응 시나리오를 표시합니다.");
         recordAndDraw(0.28, 0.32);
       } else if (mode === "noise") {
-        setValue("val1", "1.2 mG", "gauge1", 15);
-        setValue("val2", "43.8 dB", "gauge2", 75);
+        liveEmf = 1.2;
+        liveNoise = 43.8;
+        setValue("val1", `${liveEmf.toFixed(1)} mG`, "gauge1", 15);
+        setValue("val2", `${liveNoise.toFixed(1)} dB`, "gauge2", 75);
         setValue("val3", "0.0 %", "gauge3", 0);
         setCardState("card1", "success");
         setCardState("card2", "warning");
@@ -240,7 +248,9 @@
 
         recoveryTimer = setTimeout(() => {
           if (currentMode !== "noise") return;
-          setValue("val2", "36.5 dB", "gauge2", 21);
+          noiseRecovered = true;
+          liveNoise = 36.5;
+          setValue("val2", `${liveNoise.toFixed(1)} dB`, "gauge2", 21);
           setCardState("card2", "success");
           setBadge("시뮬레이션 안정화 단계", "#16a34a");
           addLog("시연 시나리오: 냉각 제어 조정 후 소음 수치가 낮아진 상태를 표시합니다.");
@@ -254,14 +264,44 @@
       button.addEventListener("click", () => setMode(button.dataset.mode));
     });
 
-    // 평상시 모드에서만 예시 수치를 주기적으로 갱신합니다.
+    // 0.1 단위로 조금씩 움직여 시연 중에도 수치와 그래프가 계속 변하도록 합니다.
+    function stepByTenth(value, min, max) {
+      const direction = Math.random() < 0.5 ? -0.1 : 0.1;
+      let next = Number((value + direction).toFixed(1));
+      if (next < min) next = Number((value + 0.1).toFixed(1));
+      if (next > max) next = Number((value - 0.1).toFixed(1));
+      return next;
+    }
+
     setInterval(() => {
-      if (currentMode !== "normal") return;
-      const emf = Number((1.1 + Math.random() * 0.3).toFixed(1));
-      const noise = Number((35.8 + Math.random() * 0.8).toFixed(1));
-      setValue("val1", `${emf.toFixed(1)} mG`, "gauge1", 15);
-      setValue("val2", `${noise.toFixed(1)} dB`, "gauge2", 20);
-      recordAndDraw((emf - 1.0) / 1.0, (noise - 34) / 15);
+      if (currentMode === "normal") {
+        liveEmf = Number((1.1 + Math.random() * 0.3).toFixed(1));
+        liveNoise = Number((35.8 + Math.random() * 0.8).toFixed(1));
+        setValue("val1", `${liveEmf.toFixed(1)} mG`, "gauge1", 15);
+        setValue("val2", `${liveNoise.toFixed(1)} dB`, "gauge2", 20);
+        recordAndDraw((liveEmf - 1.0) / 1.0, (liveNoise - 34) / 15);
+        return;
+      }
+
+      if (currentMode === "peak") {
+        liveEmf = stepByTenth(liveEmf, 1.2, 1.5);
+        liveNoise = stepByTenth(liveNoise, 36.7, 37.4);
+        setValue("val1", `${liveEmf.toFixed(1)} mG`, "gauge1", 16);
+        setValue("val2", `${liveNoise.toFixed(1)} dB`, "gauge2", 22);
+        recordAndDraw((liveEmf - 1.0) / 1.0, (liveNoise - 34) / 15);
+        return;
+      }
+
+      if (currentMode === "noise") {
+        liveEmf = stepByTenth(liveEmf, 1.1, 1.3);
+        liveNoise = noiseRecovered
+          ? stepByTenth(liveNoise, 36.2, 36.8)
+          : stepByTenth(liveNoise, 43.2, 44.2);
+
+        setValue("val1", `${liveEmf.toFixed(1)} mG`, "gauge1", 15);
+        setValue("val2", `${liveNoise.toFixed(1)} dB`, "gauge2", noiseRecovered ? 21 : 75);
+        recordAndDraw((liveEmf - 1.0) / 1.0, (liveNoise - 34) / 15);
+      }
     }, 2000);
 
     // 처음 화면의 그래프와 버튼 상태를 준비합니다.
